@@ -2,7 +2,7 @@ replicaCount: 1
 image:
   repository: dimozone/vehicle-triggers-api
   pullPolicy: IfNotPresent
-  tag: efb9fb9
+  tag: 4f53a0e
 imagePullSecrets: []
 command:
   - /app
@@ -80,7 +80,7 @@ ingress:
     nginx.ingress.kubernetes.io/auth-tls-verify-client: 'on'
     nginx.ingress.kubernetes.io/enable-cors: 'true'
     nginx.ingress.kubernetes.io/cors-allow-origin: '*'
-    nginx.ingress.kubernetes.io/cors-allow-credentials: "false"
+    nginx.ingress.kubernetes.io/cors-allow-credentials: 'false'
     external-dns.alpha.kubernetes.io/hostname: vehicle-triggers-api.dev.dimo.zone
   hosts:
     - host: vehicle-triggers-api.dev.dimo.zone
