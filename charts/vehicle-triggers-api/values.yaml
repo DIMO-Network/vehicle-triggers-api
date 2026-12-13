@@ -2,7 +2,7 @@ replicaCount: 1
 image:
   repository: dimozone/vehicle-triggers-api
   pullPolicy: IfNotPresent
-  tag: 4f53a0e
+  tag: 96d2445
 imagePullSecrets: []
 command:
   - /app
@@ -110,16 +110,14 @@ serviceMonitor:
   path: /metrics
   port: mon-http
   interval: 30s
-
-# Public entry on the shared Gateway (templates/httproute.yaml); the Ingress stays until the switch.
 route:
   enabled: true
   hostnames:
-  - vehicle-triggers-api.dev.dimo.zone
+    - vehicle-triggers-api.dev.dimo.zone
   paths:
-  - path: /
-    type: PathPrefix
+    - path: /
+      type: PathPrefix
   cors:
     allowOrigins:
-    - '*'
+      - '*'
     allowCredentials: false
