@@ -23,22 +23,6 @@ env:
   MAX_WEBHOOK_FAILURE_COUNT: 10
   TOKEN_EXCHANGE_CACHE_EXPIRATION: 10m
   TOKEN_EXCHANGE_CACHE_CLEANUP_INTERVAL: 2m
-ingress:
-  enabled: true
-  className: nginx
-  annotations:
-    nginx.ingress.kubernetes.io/auth-tls-secret: ingress/cf-origin-ca
-    nginx.ingress.kubernetes.io/auth-tls-verify-client: 'on'
-    nginx.ingress.kubernetes.io/enable-cors: 'true'
-    nginx.ingress.kubernetes.io/cors-allow-origin: '*'
-    nginx.ingress.kubernetes.io/cors-allow-credentials: "false"
-    external-dns.alpha.kubernetes.io/hostname: vehicle-triggers-api.dimo.zone
-  hosts:
-    - host: vehicle-triggers-api.dimo.zone
-      paths:
-        - path: /
-          pathType: ImplementationSpecific
-  tls: []
 resources:
   limits:
     cpu: 2
@@ -57,7 +41,7 @@ affinity: {}
 podDisruptionBudget:
   minAvailable: 1
 
-# Public entry on the shared Gateway (templates/httproute.yaml); the Ingress stays until the switch.
+# Public entry on the shared Gateway (templates/httproute.yaml).
 route:
   enabled: true
   hostnames:
