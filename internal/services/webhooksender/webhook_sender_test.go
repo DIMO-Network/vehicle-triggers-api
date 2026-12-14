@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,6 +18,7 @@ import (
 	"github.com/DIMO-Network/server-garage/pkg/richerrors"
 	"github.com/DIMO-Network/vehicle-triggers-api/internal/controllers/webhook"
 	"github.com/DIMO-Network/vehicle-triggers-api/internal/db/models"
+	"github.com/DIMO-Network/vehicle-triggers-api/internal/safetransport"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -46,7 +49,7 @@ func TestWebhookSender_SendWebhook(t *testing.T) {
 		}))
 		defer testServer.Close()
 
-		sender := NewWebhookSender(nil)
+		sender := newLoopbackSender(t)
 		trigger := &models.Trigger{
 			ID:                      "test-webhook-id",
 			TargetURI:               testServer.URL,
@@ -67,7 +70,7 @@ func TestWebhookSender_SendWebhook(t *testing.T) {
 		}))
 		defer testServer.Close()
 
-		sender := NewWebhookSender(nil)
+		sender := newLoopbackSender(t)
 		trigger := &models.Trigger{
 			ID:        "test-webhook-id",
 			TargetURI: testServer.URL,
@@ -92,7 +95,7 @@ func TestWebhookSender_SendWebhook(t *testing.T) {
 		}))
 		defer testServer.Close()
 
-		sender := NewWebhookSender(nil)
+		sender := newLoopbackSender(t)
 		trigger := &models.Trigger{
 			ID:        "test-webhook-id",
 			TargetURI: testServer.URL,
@@ -110,7 +113,7 @@ func TestWebhookSender_SendWebhook(t *testing.T) {
 	})
 
 	t.Run("network connection failure", func(t *testing.T) {
-		sender := NewWebhookSender(nil)
+		sender := newLoopbackSender(t)
 		trigger := &models.Trigger{
 			ID:        "test-webhook-id",
 			TargetURI: "http://invalid.localhost:0", // Invalid endpoint
@@ -128,7 +131,7 @@ func TestWebhookSender_SendWebhook(t *testing.T) {
 	})
 
 	t.Run("invalid URL format", func(t *testing.T) {
-		sender := NewWebhookSender(nil)
+		sender := newLoopbackSender(t)
 		trigger := &models.Trigger{
 			ID:        "test-webhook-id",
 			TargetURI: "://invalid-url", // Invalid URL format
@@ -181,7 +184,7 @@ func TestWebhookSender_SendWebhook(t *testing.T) {
 		}))
 		defer testServer.Close()
 
-		sender := NewWebhookSender(nil)
+		sender := newLoopbackSender(t)
 		trigger := &models.Trigger{
 			ID:        "test-webhook-id",
 			TargetURI: testServer.URL,
@@ -216,7 +219,7 @@ func TestWebhookSender_SendWebhook(t *testing.T) {
 		}))
 		defer testServer.Close()
 
-		sender := NewWebhookSender(nil)
+		sender := newLoopbackSender(t)
 		trigger := &models.Trigger{
 			ID:        "test-webhook-id",
 			TargetURI: testServer.URL,
@@ -268,7 +271,7 @@ func TestWebhookSender_SendWebhook(t *testing.T) {
 		}))
 		defer testServer.Close()
 
-		sender := NewWebhookSender(nil)
+		sender := newLoopbackSender(t)
 		trigger := &models.Trigger{
 			ID:        "test-webhook-id",
 			TargetURI: testServer.URL,
@@ -288,7 +291,7 @@ func TestWebhookSender_SendWebhook(t *testing.T) {
 		}))
 		defer testServer.Close()
 
-		sender := NewWebhookSender(nil)
+		sender := newLoopbackSender(t)
 		trigger := &models.Trigger{
 			ID:        "test-webhook-id",
 			TargetURI: testServer.URL,
@@ -327,6 +330,78 @@ func TestNewWebhookSender(t *testing.T) {
 		assert.Equal(t, customClient, sender.client)
 		assert.Equal(t, customTimeout, sender.client.Timeout)
 	})
+}
+
+func TestWebhookSender_SSRFGuard(t *testing.T) {
+	t.Parallel()
+
+	t.Run("default sender refuses loopback target", func(t *testing.T) {
+		t.Parallel()
+		var hits atomic.Int32
+		testServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			hits.Add(1)
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer testServer.Close()
+
+		sender := NewWebhookSender(nil)
+		trigger := &models.Trigger{ID: "test-webhook-id", TargetURI: testServer.URL}
+
+		err := sender.SendWebhook(context.Background(), trigger, createTestPayload("test-webhook-id"))
+		require.Error(t, err)
+		require.ErrorIs(t, err, safetransport.ErrBlockedAddress)
+		richErr, ok := richerrors.AsRichError(err)
+		require.True(t, ok)
+		assert.Equal(t, WebhookFailureCode, richErr.Code, "blocked targets count as webhook failures")
+		assert.Zero(t, hits.Load())
+	})
+
+	t.Run("sender built from a strict policy refuses metadata address", func(t *testing.T) {
+		t.Parallel()
+		sender := NewWebhookSender(NewClient(safetransport.Strict()))
+		trigger := &models.Trigger{ID: "test-webhook-id", TargetURI: "http://169.254.169.254/latest/meta-data/"}
+
+		err := sender.SendWebhook(context.Background(), trigger, createTestPayload("test-webhook-id"))
+		require.ErrorIs(t, err, safetransport.ErrBlockedAddress)
+	})
+
+	t.Run("redirect to a blocked address is refused", func(t *testing.T) {
+		t.Parallel()
+		l, err := net.Listen("tcp", "[::1]:0")
+		if err != nil {
+			t.Skipf("IPv6 loopback unavailable: %v", err)
+		}
+		var internalHits atomic.Int32
+		internal := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			internalHits.Add(1)
+			w.WriteHeader(http.StatusOK)
+		}))
+		internal.Listener = l
+		internal.Start()
+		defer internal.Close()
+
+		redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, internal.URL, http.StatusTemporaryRedirect)
+		}))
+		defer redirector.Close()
+
+		// 127.0.0.0/8 (the redirector) is allowed; ::1 (the target) is not.
+		sender := newLoopbackSender(t)
+		trigger := &models.Trigger{ID: "test-webhook-id", TargetURI: redirector.URL}
+
+		err = sender.SendWebhook(context.Background(), trigger, createTestPayload("test-webhook-id"))
+		require.ErrorIs(t, err, safetransport.ErrBlockedAddress)
+		assert.Zero(t, internalHits.Load())
+	})
+}
+
+// newLoopbackSender returns a sender whose SSRF guard allows 127.0.0.0/8 so
+// httptest servers can stand in for public endpoints.
+func newLoopbackSender(t *testing.T) *WebhookSender {
+	t.Helper()
+	policy, err := safetransport.NewPolicy([]string{"127.0.0.0/8"})
+	require.NoError(t, err)
+	return NewWebhookSender(NewClient(policy))
 }
 
 // Helper function to create test webhook payload

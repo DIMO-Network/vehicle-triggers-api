@@ -16,6 +16,7 @@ import (
 	"github.com/DIMO-Network/vehicle-triggers-api/internal/controllers/metriclistener"
 	"github.com/DIMO-Network/vehicle-triggers-api/internal/controllers/webhook"
 	"github.com/DIMO-Network/vehicle-triggers-api/internal/kafka"
+	"github.com/DIMO-Network/vehicle-triggers-api/internal/safetransport"
 	"github.com/DIMO-Network/vehicle-triggers-api/internal/services/triggerevaluator"
 	"github.com/DIMO-Network/vehicle-triggers-api/internal/services/triggersrepo"
 	"github.com/DIMO-Network/vehicle-triggers-api/internal/services/webhookcache"
@@ -45,17 +46,28 @@ func CreateServers(ctx context.Context, settings *config.Settings, logger zerolo
 
 	repo := triggersrepo.NewRepository(store.DBS().Writer.DB)
 
+	// One SSRF policy for everything that calls developer-supplied URLs:
+	// registration checks, the verification probe and webhook delivery.
+	urlPolicy, err := safetransport.NewPolicy(settings.WebhookAllowedCIDRs)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create webhook URL policy: %w", err)
+	}
+	if len(settings.WebhookAllowedCIDRs) > 0 {
+		logger.Warn().Strs("cidrs", settings.WebhookAllowedCIDRs).Msg("Webhook SSRF guard allowlist is set; these internal ranges are reachable by webhooks.")
+	}
+	webhookSender := webhooksender.NewWebhookSender(webhooksender.NewClient(urlPolicy))
+
 	webhookCache, err := startWebhookCache(ctx, settings, tokenExchangeCache, repo)
 	if err != nil {
 		return nil, fmt.Errorf("failed to start webhook cache: %w", err)
 	}
 
-	signalConsumer, err := createSignalConsumer(ctx, settings, tokenExchangeCache, repo, webhookCache)
+	signalConsumer, err := createSignalConsumer(ctx, settings, tokenExchangeCache, repo, webhookCache, webhookSender)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create signal consumer: %w", err)
 	}
 
-	eventConsumer, err := createEventConsumer(ctx, settings, tokenExchangeCache, repo, webhookCache)
+	eventConsumer, err := createEventConsumer(ctx, settings, tokenExchangeCache, repo, webhookCache, webhookSender)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create event consumer: %w", err)
 	}
@@ -65,7 +77,7 @@ func CreateServers(ctx context.Context, settings *config.Settings, logger zerolo
 		return nil, fmt.Errorf("failed to create identity client: %w", err)
 	}
 
-	app, err := CreateFiberApp(logger, repo, webhookCache, tokenExchangeAPI, identityClient, settings)
+	app, err := CreateFiberApp(logger, repo, webhookCache, tokenExchangeAPI, identityClient, urlPolicy, settings)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create fiber app: %w", err)
 	}
@@ -81,6 +93,7 @@ func CreateFiberApp(logger zerolog.Logger, repo *triggersrepo.Repository,
 	webhookCache *webhookcache.WebhookCache,
 	tokenExchangeClient *tokenexchange.Client,
 	identityClient *identity.Client,
+	urlPolicy *safetransport.Policy,
 	settings *config.Settings) (*fiber.App, error) {
 
 	app := fiber.New(fiber.Config{
@@ -108,7 +121,7 @@ func CreateFiberApp(logger zerolog.Logger, repo *triggersrepo.Repository,
 	// settings.IdentityAPIURL is loaded from your settings.yaml.
 
 	// Register Webhook routes.
-	webhookController, err := webhook.NewWebhookController(repo, webhookCache)
+	webhookController, err := webhook.NewWebhookController(repo, webhookCache, urlPolicy)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create webhook controller: %w", err)
 	}
@@ -172,11 +185,10 @@ func startWebhookCache(ctx context.Context, settings *config.Settings, tokenExch
 	return webhookCache, nil
 }
 
-func createSignalConsumer(ctx context.Context, settings *config.Settings, tokenExchangeCache *tokenexchange.Cache, repo *triggersrepo.Repository, webhookCache *webhookcache.WebhookCache) (*kafka.Consumer, error) {
+func createSignalConsumer(ctx context.Context, settings *config.Settings, tokenExchangeCache *tokenexchange.Cache, repo *triggersrepo.Repository, webhookCache *webhookcache.WebhookCache, webhookSender *webhooksender.WebhookSender) (*kafka.Consumer, error) {
 	clusterConfig := sarama.NewConfig()
 	clusterConfig.Version = sarama.V2_8_1_0
 	clusterConfig.Consumer.Offsets.Initial = sarama.OffsetOldest
-	webhookSender := webhooksender.NewWebhookSender(nil)
 	triggerEvaluator := triggerevaluator.NewTriggerEvaluator(repo, tokenExchangeCache)
 	vehicleProcessor := metriclistener.NewMetricsListener(webhookCache, repo, webhookSender, triggerEvaluator, settings)
 	consumerConfig := &kafka.Config{
@@ -197,11 +209,10 @@ func createSignalConsumer(ctx context.Context, settings *config.Settings, tokenE
 	return consumer, nil
 }
 
-func createEventConsumer(ctx context.Context, settings *config.Settings, tokenExchangeCache *tokenexchange.Cache, repo *triggersrepo.Repository, webhookCache *webhookcache.WebhookCache) (*kafka.Consumer, error) {
+func createEventConsumer(ctx context.Context, settings *config.Settings, tokenExchangeCache *tokenexchange.Cache, repo *triggersrepo.Repository, webhookCache *webhookcache.WebhookCache, webhookSender *webhooksender.WebhookSender) (*kafka.Consumer, error) {
 	clusterConfig := sarama.NewConfig()
 	clusterConfig.Version = sarama.V2_8_1_0
 	clusterConfig.Consumer.Offsets.Initial = sarama.OffsetOldest
-	webhookSender := webhooksender.NewWebhookSender(nil)
 	triggerEvaluator := triggerevaluator.NewTriggerEvaluator(repo, tokenExchangeCache)
 	vehicleProcessor := metriclistener.NewMetricsListener(webhookCache, repo, webhookSender, triggerEvaluator, settings)
 	consumerConfig := &kafka.Config{
