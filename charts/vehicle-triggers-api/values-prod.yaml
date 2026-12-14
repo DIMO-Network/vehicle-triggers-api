@@ -2,7 +2,7 @@ replicaCount: 2
 image:
   repository: dimozone/vehicle-triggers-api
   pullPolicy: IfNotPresent
-  tag: 1.4.13
+  tag: 1.4.14
 env:
   ENVIRONMENT: prod
   SIGNER_CHECK_MODE: log
