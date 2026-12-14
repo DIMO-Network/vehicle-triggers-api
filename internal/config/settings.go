@@ -25,6 +25,11 @@ type Settings struct {
 	VehicleNFTAddress                 common.Address `env:"VEHICLE_NFT_ADDRESS"`
 	DIMORegistryChainID               uint64         `env:"DIMO_REGISTRY_CHAIN_ID"`
 	MaxWebhookFailureCount            uint           `env:"MAX_WEBHOOK_FAILURE_COUNT"`
+	// WebhookAllowedCIDRs exempts these ranges (e.g. "10.1.2.0/24") from the
+	// SSRF guard on webhook targets, which otherwise refuses loopback,
+	// private, link-local and other internal addresses. Leave empty in
+	// deployed environments; it exists for tests and local development.
+	WebhookAllowedCIDRs []string `env:"WEBHOOK_ALLOWED_CIDRS" envSeparator:","`
 	// MaxInFlight is the maximum number of messages to process concurrently per consumer
 	MaxInFlight int `env:"MAX_IN_FLIGHT" envDefault:"50"`
 
@@ -43,7 +48,7 @@ type Settings struct {
 	// plaintext when the stored value doesn't look encrypted.
 	SigningSecretKeyHex string `env:"SIGNING_SECRET_KEY_HEX"`
 
-	NATS       NATSSettings       `envPrefix:"NATS_"`
+	NATS NATSSettings `envPrefix:"NATS_"`
 	// Env prefix kept as NATS_DISPATCHER_*, NATS_AUDIT_*, CACHE_* so the
 	// regroup is a pure code-organisation change and prod env files don't
 	// have to move. The semantics live with the subsystem; the namespace
@@ -108,15 +113,15 @@ type NATSSettings struct {
 	CredsFile string `env:"CREDS_FILE"`
 	Name      string `env:"NAME" envDefault:"vehicle-triggers-api"`
 
-	SignalsStream     string `env:"SIGNALS_STREAM" envDefault:"DIMO_SIGNALS"`
-	EventsStream      string `env:"EVENTS_STREAM" envDefault:"DIMO_EVENTS"`
-	AuditStream       string `env:"AUDIT_STREAM" envDefault:"DIMO_TRIGGER_AUDIT"`
-	DLQStream         string `env:"DLQ_STREAM" envDefault:"DIMO_TRIGGER_DLQ"`
-	ConfigAuditStream string `env:"CONFIG_AUDIT_STREAM" envDefault:"DIMO_CONFIG_AUDIT"`
-	SignalsSubject    string `env:"SIGNALS_SUBJECT" envDefault:"dimo.signals.>"`
-	EventsSubject     string `env:"EVENTS_SUBJECT" envDefault:"dimo.events.>"`
-	AuditSubject      string `env:"AUDIT_SUBJECT" envDefault:"dimo.trigger.fired.>"`
-	DLQSubject        string `env:"DLQ_SUBJECT" envDefault:"dimo.dlq.>"`
+	SignalsStream      string `env:"SIGNALS_STREAM" envDefault:"DIMO_SIGNALS"`
+	EventsStream       string `env:"EVENTS_STREAM" envDefault:"DIMO_EVENTS"`
+	AuditStream        string `env:"AUDIT_STREAM" envDefault:"DIMO_TRIGGER_AUDIT"`
+	DLQStream          string `env:"DLQ_STREAM" envDefault:"DIMO_TRIGGER_DLQ"`
+	ConfigAuditStream  string `env:"CONFIG_AUDIT_STREAM" envDefault:"DIMO_CONFIG_AUDIT"`
+	SignalsSubject     string `env:"SIGNALS_SUBJECT" envDefault:"dimo.signals.>"`
+	EventsSubject      string `env:"EVENTS_SUBJECT" envDefault:"dimo.events.>"`
+	AuditSubject       string `env:"AUDIT_SUBJECT" envDefault:"dimo.trigger.fired.>"`
+	DLQSubject         string `env:"DLQ_SUBJECT" envDefault:"dimo.dlq.>"`
 	ConfigAuditSubject string `env:"CONFIG_AUDIT_SUBJECT" envDefault:"dimo.config.changed.>"`
 
 	SignalsDurable string `env:"SIGNALS_DURABLE" envDefault:"triggers-signals"`
@@ -133,21 +138,21 @@ type NATSSettings struct {
 	// that creates the durable.
 	DeliverPolicy string `env:"DELIVER_POLICY" envDefault:"new"`
 
-	StreamReplicas         int           `env:"STREAM_REPLICAS" envDefault:"1"`
-	SignalsMaxAge          time.Duration `env:"SIGNALS_MAX_AGE" envDefault:"24h"`
-	EventsMaxAge           time.Duration `env:"EVENTS_MAX_AGE" envDefault:"24h"`
-	AuditMaxAge            time.Duration `env:"AUDIT_MAX_AGE" envDefault:"2160h"`        // 90d
-	DLQMaxAge              time.Duration `env:"DLQ_MAX_AGE" envDefault:"168h"`           // 7d
-	ConfigAuditMaxAge      time.Duration `env:"CONFIG_AUDIT_MAX_AGE" envDefault:"2160h"` // 90d
+	StreamReplicas    int           `env:"STREAM_REPLICAS" envDefault:"1"`
+	SignalsMaxAge     time.Duration `env:"SIGNALS_MAX_AGE" envDefault:"24h"`
+	EventsMaxAge      time.Duration `env:"EVENTS_MAX_AGE" envDefault:"24h"`
+	AuditMaxAge       time.Duration `env:"AUDIT_MAX_AGE" envDefault:"2160h"`        // 90d
+	DLQMaxAge         time.Duration `env:"DLQ_MAX_AGE" envDefault:"168h"`           // 7d
+	ConfigAuditMaxAge time.Duration `env:"CONFIG_AUDIT_MAX_AGE" envDefault:"2160h"` // 90d
 	// Per-stream hard storage caps. 0 = unlimited (rely on MaxAge). Pair
 	// with Discard:DiscardOld so the oldest data is evicted when the cap
 	// is hit. Defaults sized for the prod load envelope; raise per
 	// SCALING.md sizing math if disk usage tells you to.
-	SignalsMaxBytes     int64 `env:"SIGNALS_MAX_BYTES" envDefault:"107374182400"`     // 100 GiB
-	EventsMaxBytes      int64 `env:"EVENTS_MAX_BYTES" envDefault:"10737418240"`       // 10 GiB
-	AuditMaxBytes       int64 `env:"AUDIT_MAX_BYTES" envDefault:"107374182400"`       // 100 GiB
-	DLQMaxBytes         int64 `env:"DLQ_MAX_BYTES" envDefault:"10737418240"`          // 10 GiB
-	ConfigAuditMaxBytes int64 `env:"CONFIG_AUDIT_MAX_BYTES" envDefault:"1073741824"` // 1 GiB
+	SignalsMaxBytes        int64         `env:"SIGNALS_MAX_BYTES" envDefault:"107374182400"`    // 100 GiB
+	EventsMaxBytes         int64         `env:"EVENTS_MAX_BYTES" envDefault:"10737418240"`      // 10 GiB
+	AuditMaxBytes          int64         `env:"AUDIT_MAX_BYTES" envDefault:"107374182400"`      // 100 GiB
+	DLQMaxBytes            int64         `env:"DLQ_MAX_BYTES" envDefault:"10737418240"`         // 10 GiB
+	ConfigAuditMaxBytes    int64         `env:"CONFIG_AUDIT_MAX_BYTES" envDefault:"1073741824"` // 1 GiB
 	FetchBatch             int           `env:"FETCH_BATCH" envDefault:"100"`
 	AckWait                time.Duration `env:"ACK_WAIT" envDefault:"45s"`
 	MaxDeliver             int           `env:"MAX_DELIVER" envDefault:"5"`

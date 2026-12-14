@@ -19,6 +19,7 @@ import (
 	"github.com/DIMO-Network/vehicle-triggers-api/internal/controllers/metriclistener"
 	"github.com/DIMO-Network/vehicle-triggers-api/internal/controllers/webhook"
 	vtnats "github.com/DIMO-Network/vehicle-triggers-api/internal/nats"
+	"github.com/DIMO-Network/vehicle-triggers-api/internal/safetransport"
 	"github.com/DIMO-Network/vehicle-triggers-api/internal/services/auditqueue"
 	"github.com/DIMO-Network/vehicle-triggers-api/internal/services/cachebroadcast"
 	"github.com/DIMO-Network/vehicle-triggers-api/internal/services/configaudit"
@@ -65,6 +66,16 @@ func CreateServers(ctx context.Context, settings *config.Settings, logger zerolo
 		return nil, fmt.Errorf("failed to create token exchange API: %w", err)
 	}
 	tokenExchangeCache := tokenexchange.NewCache(settings.TokenExchangeCacheExpiration, settings.TokenExchangeCacheCleanupInterval, tokenExchangeAPI)
+
+	// One SSRF policy for everything that calls developer-supplied URLs:
+	// registration checks, the verification probe and webhook delivery.
+	urlPolicy, err := safetransport.NewPolicy(settings.WebhookAllowedCIDRs)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create webhook URL policy: %w", err)
+	}
+	if len(settings.WebhookAllowedCIDRs) > 0 {
+		logger.Warn().Strs("cidrs", settings.WebhookAllowedCIDRs).Msg("Webhook SSRF guard allowlist is set; these internal ranges are reachable by webhooks.")
+	}
 
 	repo := triggersrepo.NewRepository(store.DBS().Writer.DB)
 	if hexKey := strings.TrimSpace(settings.SigningSecretKeyHex); hexKey != "" {
@@ -120,7 +131,7 @@ func CreateServers(ctx context.Context, settings *config.Settings, logger zerolo
 				return nil, fmt.Errorf("failed to open signal-history bucket: %w", err)
 			}
 			stateStore := triggerstate.New(stateKV, historyKV)
-			webhookSender := webhooksender.NewWebhookSender(nil)
+			webhookSender := webhooksender.NewWebhookSender(webhooksender.NewClient(urlPolicy))
 			maxFailureCount := int(settings.MaxWebhookFailureCount)
 			if maxFailureCount < 1 {
 				maxFailureCount = 1
@@ -192,7 +203,7 @@ func CreateServers(ctx context.Context, settings *config.Settings, logger zerolo
 		return nil, fmt.Errorf("failed to create identity client: %w", err)
 	}
 
-	app, err := CreateFiberApp(logger, repo, webhookCache, tokenExchangeAPI, identityClient, settings, natsClient)
+	app, err := CreateFiberApp(logger, repo, webhookCache, tokenExchangeAPI, identityClient, urlPolicy, settings, natsClient)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create fiber app: %w", err)
 	}
@@ -212,6 +223,7 @@ func CreateFiberApp(logger zerolog.Logger, repo *triggersrepo.Repository,
 	webhookCache *webhookcache.WebhookCache,
 	tokenExchangeClient *tokenexchange.Client,
 	identityClient *identity.Client,
+	urlPolicy *safetransport.Policy,
 	settings *config.Settings,
 	natsClient *vtnats.Client) (*fiber.App, error) {
 
@@ -241,7 +253,7 @@ func CreateFiberApp(logger zerolog.Logger, repo *triggersrepo.Repository,
 
 	// Register Webhook routes.
 	audit := configaudit.New(natsClient)
-	webhookController, err := webhook.NewWebhookController(repo, webhookCache, settings.MaxAllowedCooldownPeriod)
+	webhookController, err := webhook.NewWebhookController(repo, webhookCache, settings.MaxAllowedCooldownPeriod, urlPolicy)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create webhook controller: %w", err)
 	}
