@@ -1,6 +1,6 @@
 module github.com/DIMO-Network/vehicle-triggers-api
 
-go 1.25.0
+go 1.27.0
 
 require (
 	github.com/DIMO-Network/cloudevent v0.2.6
