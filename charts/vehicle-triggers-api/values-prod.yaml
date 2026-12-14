@@ -2,7 +2,7 @@ replicaCount: 2
 image:
   repository: dimozone/vehicle-triggers-api
   pullPolicy: IfNotPresent
-  tag: 1.4.11
+  tag: 1.4.12
 env:
   ENVIRONMENT: prod
   PORT: '8080'
@@ -40,16 +40,14 @@ tolerations: []
 affinity: {}
 podDisruptionBudget:
   minAvailable: 1
-
-# Public entry on the shared Gateway (templates/httproute.yaml).
 route:
   enabled: true
   hostnames:
-  - vehicle-triggers-api.dimo.zone
+    - vehicle-triggers-api.dimo.zone
   paths:
-  - path: /
-    type: PathPrefix
+    - path: /
+      type: PathPrefix
   cors:
     allowOrigins:
-    - '*'
+      - '*'
     allowCredentials: false
