@@ -2,12 +2,15 @@ package webhook
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 
 	"github.com/DIMO-Network/cloudevent"
 	"github.com/DIMO-Network/server-garage/pkg/richerrors"
 	"github.com/DIMO-Network/vehicle-triggers-api/internal/auth"
 	"github.com/DIMO-Network/vehicle-triggers-api/internal/db/models"
+	"github.com/DIMO-Network/vehicle-triggers-api/internal/safetransport"
 	"github.com/DIMO-Network/vehicle-triggers-api/internal/services/triggersrepo"
 	"github.com/DIMO-Network/vehicle-triggers-api/internal/signals"
 	"github.com/aarondl/null/v8"
@@ -36,17 +39,25 @@ type WebhookCache interface {
 
 // WebhookController is the controller for creating and managing webhooks.
 type WebhookController struct {
-	repo       Repository
-	signalDefs []signals.SignalDefinition
-	cache      WebhookCache
+	repo         Repository
+	signalDefs   []signals.SignalDefinition
+	cache        WebhookCache
+	urlPolicy    *safetransport.Policy
+	verifyClient *http.Client
 }
 
-// NewWebhookController creates a new WebhookController.
-func NewWebhookController(repo Repository, cache WebhookCache) (*WebhookController, error) {
+// NewWebhookController creates a new WebhookController. urlPolicy decides
+// which target URLs may be registered and guards the verification request.
+func NewWebhookController(repo Repository, cache WebhookCache, urlPolicy *safetransport.Policy) (*WebhookController, error) {
+	if urlPolicy == nil {
+		return nil, errors.New("url policy is required")
+	}
 	return &WebhookController{
-		repo:       repo,
-		signalDefs: signals.GetAllSignalDefinitions(),
-		cache:      cache,
+		repo:         repo,
+		signalDefs:   signals.GetAllSignalDefinitions(),
+		cache:        cache,
+		urlPolicy:    urlPolicy,
+		verifyClient: urlPolicy.Client(verificationTimeout),
 	}, nil
 }
 
@@ -72,7 +83,7 @@ func (w *WebhookController) RegisterWebhook(c *fiber.Ctx) error {
 		}
 	}
 
-	if err := validateTargetURL(payload.TargetURL); err != nil {
+	if err := w.validateTargetURL(c.Context(), payload.TargetURL); err != nil {
 		return err
 	}
 
@@ -88,7 +99,7 @@ func (w *WebhookController) RegisterWebhook(c *fiber.Ctx) error {
 		return err
 	}
 
-	if err := verifyWebhookURL(c.Context(), payload.TargetURL, payload.VerificationToken); err != nil {
+	if err := w.verifyWebhookURL(c.Context(), payload.TargetURL, payload.VerificationToken); err != nil {
 		return err
 	}
 
@@ -202,7 +213,7 @@ func (w *WebhookController) UpdateWebhook(c *fiber.Ctx) error {
 	}
 
 	if payload.TargetURL != nil {
-		if err := validateTargetURL(*payload.TargetURL); err != nil {
+		if err := w.validateTargetURL(c.Context(), *payload.TargetURL); err != nil {
 			return err
 		}
 		event.TargetURI = *payload.TargetURL

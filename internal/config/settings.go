@@ -25,6 +25,11 @@ type Settings struct {
 	VehicleNFTAddress                 common.Address `env:"VEHICLE_NFT_ADDRESS"`
 	DIMORegistryChainID               uint64         `env:"DIMO_REGISTRY_CHAIN_ID"`
 	MaxWebhookFailureCount            uint           `env:"MAX_WEBHOOK_FAILURE_COUNT"`
+	// WebhookAllowedCIDRs exempts these ranges (e.g. "10.1.2.0/24") from the
+	// SSRF guard on webhook targets, which otherwise refuses loopback,
+	// private, link-local and other internal addresses. Leave empty in
+	// deployed environments; it exists for tests and local development.
+	WebhookAllowedCIDRs []string `env:"WEBHOOK_ALLOWED_CIDRS" envSeparator:","`
 	// MaxInFlight is the maximum number of messages to process concurrently per consumer
 	MaxInFlight int `env:"MAX_IN_FLIGHT" envDefault:"50"`
 	// CacheDebounceTime wait time betweeen to successive cache refreshes

@@ -15,6 +15,7 @@ import (
 	"github.com/DIMO-Network/server-garage/pkg/richerrors"
 	"github.com/DIMO-Network/vehicle-triggers-api/internal/controllers/webhook"
 	"github.com/DIMO-Network/vehicle-triggers-api/internal/db/models"
+	"github.com/DIMO-Network/vehicle-triggers-api/internal/safetransport"
 )
 
 const (
@@ -32,13 +33,18 @@ type WebhookSender struct {
 	client *http.Client
 }
 
-// NewWebhookSender creates a new WebhookSender with proper HTTP client configuration
+// NewClient returns the HTTP client for webhook delivery: the default webhook
+// timeout over policy's SSRF-guarded transport.
+func NewClient(policy *safetransport.Policy) *http.Client {
+	return policy.Client(defaultWebhookTimeout)
+}
+
+// NewWebhookSender creates a new WebhookSender. A nil client gets an
+// SSRF-guarded client that blocks every internal address range. A non-nil
+// client is used as is; production callers should build it with NewClient.
 func NewWebhookSender(client *http.Client) *WebhookSender {
 	if client == nil {
-		client = &http.Client{
-			Timeout: defaultWebhookTimeout,
-			// TODO: Add transport configuration for connection pooling, TLS settings, etc.
-		}
+		client = NewClient(safetransport.Strict())
 	}
 	return &WebhookSender{
 		client: client,

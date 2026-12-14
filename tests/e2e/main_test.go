@@ -58,6 +58,8 @@ func GetTestServices(t *testing.T) *TestServices {
 			VehicleNFTAddress:   common.HexToAddress("0xbA5738a18d83D41847dfFbDC6101d37C69c9B0cF"),
 			DIMORegistryChainID: 137,
 			CacheDebounceTime:   -1,
+			// The webhook receivers are httptest servers on loopback.
+			WebhookAllowedCIDRs: []string{"127.0.0.0/8", "::1/128"},
 		}
 
 		// Setup services
