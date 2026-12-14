@@ -5,7 +5,7 @@ image:
   tag: 1.4.14
 env:
   ENVIRONMENT: prod
-  SIGNER_CHECK_MODE: log
+  SIGNER_CHECK_MODE: enforce
   PORT: '8080'
   MON_PORT: '8888'
   LOG_LEVEL: info
