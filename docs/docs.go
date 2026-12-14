@@ -930,6 +930,10 @@ const docTemplate = `{
                     "description": "CreatedAt is when the webhook was created.",
                     "type": "string"
                 },
+                "createdBySigner": {
+                    "description": "CreatedBySigner is the license signer (API key) whose JWT created the webhook,\nchecksummed. Omitted for webhooks created before JWTs carried signer_address.",
+                    "type": "string"
+                },
                 "description": {
                     "description": "Description is an optional human-friendly explanation of the webhook.",
                     "type": "string"
@@ -964,6 +968,10 @@ const docTemplate = `{
                 },
                 "updatedAt": {
                     "description": "UpdatedAt is when the webhook was last modified.",
+                    "type": "string"
+                },
+                "updatedBySigner": {
+                    "description": "UpdatedBySigner is the license signer whose JWT last changed the webhook's target URL,\ncondition or subscribed vehicles. Omitted when unknown.",
                     "type": "string"
                 }
             }
