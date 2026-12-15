@@ -2,7 +2,7 @@ replicaCount: 1
 image:
   repository: dimozone/vehicle-triggers-api
   pullPolicy: IfNotPresent
-  tag: 1c13c7b
+  tag: 5dd4857
 imagePullSecrets: []
 command:
   - /app
