@@ -13,7 +13,11 @@ serviceAccount:
   create: true
   annotations: {}
   name: ''
-podAnnotations: {}
+# Customer webhooks go to hosts that can't be listed in the Linkerd egress allowlist
+# (cluster-helm-charts dimo-linkerd-egress), so outbound 443 skips the proxy and the
+# SSRF guard in internal/safetransport stays the control for it.
+podAnnotations:
+  config.linkerd.io/skip-outbound-ports: "443"
 podSecurityContext:
   runAsNonRoot: true
   runAsUser: 1000
