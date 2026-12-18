@@ -2,7 +2,7 @@ replicaCount: 2
 image:
   repository: dimozone/vehicle-triggers-api
   pullPolicy: IfNotPresent
-  tag: 1.4.15
+  tag: 1.4.16
 env:
   ENVIRONMENT: prod
   SIGNER_CHECK_MODE: enforce
@@ -36,10 +36,6 @@ autoscaling:
   minReplicas: 1
   maxReplicas: 100
   targetCPUUtilizationPercentage: 80
-# Same zone as dimo-database-prod (single-AZ RDS in us-east-2a). vt reads ~800 GB/day
-# from it, so pods in other zones cost ~$325/mo in cross-AZ transfer, and they gain
-# no availability: vt is down without the database anyway. Move this with the DB
-# if it ever fails over or goes Multi-AZ.
 nodeSelector:
   topology.kubernetes.io/zone: us-east-2a
 tolerations: []
@@ -57,7 +53,6 @@ route:
     allowOrigins:
       - '*'
     allowCredentials: false
-  # Per-client (Cf-Connecting-Ip) budget per Traefik pod; over it gets 429 + Retry-After (templates/httproute.yaml).
   rateLimit:
     average: 50
     burst: 100
