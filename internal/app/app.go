@@ -109,6 +109,8 @@ func CreateFiberApp(logger zerolog.Logger, repo *triggersrepo.Repository,
 		},
 		DisableStartupMessage: true,
 	})
+	// First middleware: bound request body decompression before anything reads the body.
+	app.Use(fibercommon.DecompressionLimit(0))
 	app.Use(fibercommon.ContextLoggerMiddleware)
 
 	app.Get("/swagger/*", swagger.HandlerDefault)
