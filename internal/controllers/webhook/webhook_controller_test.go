@@ -539,7 +539,9 @@ func TestWebhookController_UpdateWebhook(t *testing.T) {
 		challengeBody   string
 		wantStatus      int
 		wantMsg         string
-		wantProbes      int32
+		// wantNotInMsg must not appear in the response (no body echo).
+		wantNotInMsg string
+		wantProbes   int32
 		// wantSaved is the target URL that must be saved; empty means no save.
 		wantSaved func(currentURL, newURL string) string
 	}{
@@ -570,6 +572,18 @@ func TestWebhookController_UpdateWebhook(t *testing.T) {
 			challengeBody:   "someone-elses-token",
 			wantStatus:      fiber.StatusBadRequest,
 			wantMsg:         "verification token mismatch",
+			wantNotInMsg:    "someone-elses-token",
+			wantProbes:      1,
+		},
+		{
+			name: "URL change whose challenge redirects is rejected, redirect not followed",
+			payload: func(_, newURL string) UpdateWebhookRequest {
+				return UpdateWebhookRequest{TargetURL: &newURL, VerificationToken: ref(goodToken)}
+			},
+			challengeStatus: http.StatusTemporaryRedirect,
+			challengeBody:   goodToken,
+			wantStatus:      fiber.StatusBadRequest,
+			wantMsg:         "did not return status 200 (got 307)",
 			wantProbes:      1,
 		},
 		{
@@ -638,6 +652,10 @@ func TestWebhookController_UpdateWebhook(t *testing.T) {
 				if status == 0 {
 					status = http.StatusOK
 				}
+				if status >= 300 && status < 400 {
+					// Following this would probe the new URL a second time.
+					w.Header().Set("Location", newURLPath+"?followed=1")
+				}
 				w.WriteHeader(status)
 				_, _ = fmt.Fprint(w, tt.challengeBody)
 			}))
@@ -692,6 +710,9 @@ func TestWebhookController_UpdateWebhook(t *testing.T) {
 			assert.Equal(t, tt.wantStatus, resp.StatusCode, string(respBody))
 			if tt.wantMsg != "" {
 				assert.Contains(t, string(respBody), tt.wantMsg)
+			}
+			if tt.wantNotInMsg != "" {
+				assert.NotContains(t, string(respBody), tt.wantNotInMsg)
 			}
 			assert.Equal(t, tt.wantProbes, probes.Load(), "verification requests sent to the new URL")
 			if tt.wantStatus == fiber.StatusOK {

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -268,26 +269,35 @@ func TestClientRedirectToBlockedAddress(t *testing.T) {
 	require.NoError(t, err)
 
 	resp, err := p.Client(5 * time.Second).Get(redirector.URL)
-	if resp != nil {
-		_ = resp.Body.Close()
-	}
-	require.Error(t, err)
-	assert.ErrorIs(t, err, ErrBlockedAddress)
-	assert.Zero(t, internalHits.Load(), "redirect hop must not reach the blocked server")
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	assert.Equal(t, http.StatusFound, resp.StatusCode, "the 3xx comes back unfollowed")
+	assert.Zero(t, internalHits.Load(), "redirect must not be followed")
 }
 
-func TestCheckRedirect(t *testing.T) {
+func TestClientDoesNotFollowRedirects(t *testing.T) {
 	t.Parallel()
 
-	mk := func(url string) *http.Request {
-		req, err := http.NewRequest(http.MethodGet, url, nil)
-		require.NoError(t, err)
-		return req
-	}
+	var targetHits atomic.Int32
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		targetHits.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer target.Close()
 
-	require.NoError(t, checkRedirect(mk("https://b.example"), []*http.Request{mk("https://a.example")}))
-	require.Error(t, checkRedirect(mk("http://b.example"), []*http.Request{mk("https://a.example")}), "https to http downgrade")
-	require.Error(t, checkRedirect(mk("https://d.example"), []*http.Request{
-		mk("https://a.example"), mk("https://b.example"), mk("https://c.example"),
-	}), "too many redirects")
+	for _, code := range []int{http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
+		redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, target.URL, code)
+		}))
+
+		p, err := NewPolicy([]string{"127.0.0.0/8"})
+		require.NoError(t, err)
+
+		resp, err := p.Client(5*time.Second).Post(redirector.URL, "application/json", strings.NewReader("{}"))
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+		assert.Equal(t, code, resp.StatusCode)
+		redirector.Close()
+	}
+	assert.Zero(t, targetHits.Load(), "even a public redirect target must not be reached")
 }

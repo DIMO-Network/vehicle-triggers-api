@@ -390,9 +390,31 @@ func TestWebhookSender_SSRFGuard(t *testing.T) {
 		trigger := &models.Trigger{ID: "test-webhook-id", TargetURI: redirector.URL}
 
 		err = sender.SendWebhook(context.Background(), trigger, createTestPayload("test-webhook-id"))
-		require.ErrorIs(t, err, safetransport.ErrBlockedAddress)
+		require.Error(t, err)
+		richErr, ok := richerrors.AsRichError(err)
+		require.True(t, ok)
+		assert.Equal(t, WebhookFailureCode, richErr.Code, "an unfollowed redirect counts as a failed delivery")
 		assert.Zero(t, internalHits.Load())
 	})
+
+	for _, code := range []int{http.StatusMultipleChoices, http.StatusFound, http.StatusTemporaryRedirect, http.StatusNotModified} {
+		t.Run(fmt.Sprintf("status %d is a failed delivery", code), func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Location", "https://example.com/")
+				w.WriteHeader(code)
+			}))
+			defer srv.Close()
+
+			sender := newLoopbackSender(t)
+			trigger := &models.Trigger{ID: "test-webhook-id", TargetURI: srv.URL}
+			err := sender.SendWebhook(context.Background(), trigger, createTestPayload("test-webhook-id"))
+			require.Error(t, err)
+			richErr, ok := richerrors.AsRichError(err)
+			require.True(t, ok)
+			assert.Equal(t, WebhookFailureCode, richErr.Code)
+		})
+	}
 }
 
 // newLoopbackSender returns a sender whose SSRF guard allows 127.0.0.0/8 so

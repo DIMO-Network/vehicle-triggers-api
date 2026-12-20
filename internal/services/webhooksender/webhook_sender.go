@@ -99,8 +99,9 @@ func (w *WebhookSender) SendWebhook(ctx context.Context, t *models.Trigger, payl
 	}
 	defer drainAndClose(resp.Body)
 
-	// Check status code
-	if resp.StatusCode >= 400 {
+	// Only 2xx is a delivery. Redirects are not followed, so a 3xx (like
+	// 1xx or 4xx/5xx) means the payload did not arrive.
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		// Read response body for error details (limited size for security)
 		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, maxResponseBodySize))
 		return richerrors.Error{

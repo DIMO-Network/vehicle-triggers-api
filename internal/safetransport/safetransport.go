@@ -10,8 +10,8 @@
 // The real guard is a net.Dialer Control hook. It runs after DNS resolution,
 // on every connection attempt, with the IP actually being dialed. That covers
 // DNS rebinding (a hostname that resolves to a public IP at registration and a
-// private one at delivery) and redirects (every hop is dialed through the same
-// transport). Policy.CheckHost is a registration-time check that gives a clear
+// private one at delivery). Clients from Policy.Client never follow redirects:
+// a 3xx is returned to the caller as the response. Policy.CheckHost is a registration-time check that gives a clear
 // error early; it is not sufficient on its own.
 package safetransport
 
@@ -26,11 +26,7 @@ import (
 	"time"
 )
 
-const (
-	dialTimeout = 10 * time.Second
-	// maxRedirects caps how many redirects one webhook request may follow.
-	maxRedirects = 3
-)
+const dialTimeout = 10 * time.Second
 
 var (
 	// ErrBlockedAddress is returned when a destination is in a blocked range
@@ -213,23 +209,18 @@ func (p *Policy) Transport() *http.Transport {
 	return t
 }
 
-// Client returns an *http.Client using Transport. It follows at most
-// maxRedirects redirects, never from https to http; each hop is dialed through
-// the same guarded transport.
+// Client returns an *http.Client using Transport that never follows
+// redirects: a 3xx response is returned as is, for the caller to treat as a
+// failure. A redirect would send the request to a URL the developer never
+// registered or verified.
 func (p *Policy) Client(timeout time.Duration) *http.Client {
 	return &http.Client{
 		Timeout:       timeout,
 		Transport:     p.Transport(),
-		CheckRedirect: checkRedirect,
+		CheckRedirect: noRedirects,
 	}
 }
 
-func checkRedirect(req *http.Request, via []*http.Request) error {
-	if len(via) >= maxRedirects {
-		return fmt.Errorf("stopped after %d redirects", maxRedirects)
-	}
-	if via[0].URL.Scheme == "https" && req.URL.Scheme != "https" {
-		return fmt.Errorf("refusing redirect from https to %s", req.URL.Scheme)
-	}
-	return nil
+func noRedirects(*http.Request, []*http.Request) error {
+	return http.ErrUseLastResponse
 }
