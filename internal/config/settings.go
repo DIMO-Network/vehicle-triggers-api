@@ -20,8 +20,8 @@ type Settings struct {
 	DeviceSignalsTopic    string `env:"DEVICE_SIGNALS_TOPIC"`
 	DeviceEventsTopic     string `env:"DEVICE_EVENTS_TOPIC"`
 	TokenExchangeGRPCAddr string `env:"TOKEN_EXCHANGE_GRPC_ADDR"`
-	// SignerCheckMode is enforce (default), log or off.
-	SignerCheckMode                   string         `env:"SIGNER_CHECK_MODE" envDefault:"enforce"`
+	// RPCURL is the Polygon JSON-RPC endpoint, for the disabled-signer check.
+	RPCURL                            string         `env:"RPC_URL"`
 	TokenExchangeCacheExpiration      time.Duration  `env:"TOKEN_EXCHANGE_CACHE_EXPIRATION"`
 	TokenExchangeCacheCleanupInterval time.Duration  `env:"TOKEN_EXCHANGE_CACHE_CLEANUP_INTERVAL"`
 	VehicleNFTAddress                 common.Address `env:"VEHICLE_NFT_ADDRESS"`

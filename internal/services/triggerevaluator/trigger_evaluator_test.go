@@ -391,7 +391,7 @@ func TestTransitionConditions(t *testing.T) {
 
 		trigger := &models.Trigger{
 			ID: "trigger-ignition-on", Service: "signals", MetricName: "vss.isIgnitionOn",
-			Condition: "valueNumber == 1 && valueNumber != previousValueNumber",
+			Condition:      "valueNumber == 1 && valueNumber != previousValueNumber",
 			CooldownPeriod: 600, DeveloperLicenseAddress: common.HexToAddress("0x1234567890abcdef").Bytes(),
 		}
 		signalData := &SignalEvaluationData{
@@ -425,7 +425,7 @@ func TestTransitionConditions(t *testing.T) {
 
 		trigger := &models.Trigger{
 			ID: "trigger-ignition-on", Service: "signals", MetricName: "vss.isIgnitionOn",
-			Condition: "valueNumber == 1 && valueNumber != previousValueNumber",
+			Condition:      "valueNumber == 1 && valueNumber != previousValueNumber",
 			CooldownPeriod: 600, DeveloperLicenseAddress: common.HexToAddress("0x1234567890abcdef").Bytes(),
 		}
 		signalData := &SignalEvaluationData{
@@ -458,7 +458,7 @@ func TestTransitionConditions(t *testing.T) {
 
 		trigger := &models.Trigger{
 			ID: "trigger-ignition-off", Service: "signals", MetricName: "vss.isIgnitionOn",
-			Condition: "valueNumber == 0 && valueNumber != previousValueNumber",
+			Condition:      "valueNumber == 0 && valueNumber != previousValueNumber",
 			CooldownPeriod: 600, DeveloperLicenseAddress: common.HexToAddress("0x1234567890abcdef").Bytes(),
 		}
 		signalData := &SignalEvaluationData{
@@ -492,7 +492,7 @@ func TestTransitionConditions(t *testing.T) {
 
 		trigger := &models.Trigger{
 			ID: "trigger-ignition-off", Service: "signals", MetricName: "vss.isIgnitionOn",
-			Condition: "valueNumber == 0 && valueNumber != previousValueNumber",
+			Condition:      "valueNumber == 0 && valueNumber != previousValueNumber",
 			CooldownPeriod: 600, DeveloperLicenseAddress: common.HexToAddress("0x1234567890abcdef").Bytes(),
 		}
 		signalData := &SignalEvaluationData{
@@ -526,7 +526,7 @@ func TestTransitionConditions(t *testing.T) {
 
 		trigger := &models.Trigger{
 			ID: "trigger-obd-unplugged", Service: "signals", MetricName: "vss.obdisPluggedin",
-			Condition: "valueNumber == 0 && valueNumber != previousValueNumber",
+			Condition:      "valueNumber == 0 && valueNumber != previousValueNumber",
 			CooldownPeriod: 60, DeveloperLicenseAddress: common.HexToAddress("0x1234567890abcdef").Bytes(),
 		}
 		signalData := &SignalEvaluationData{
@@ -560,7 +560,7 @@ func TestTransitionConditions(t *testing.T) {
 
 		trigger := &models.Trigger{
 			ID: "trigger-obd-unplugged", Service: "signals", MetricName: "vss.obdisPluggedin",
-			Condition: "valueNumber == 0 && valueNumber != previousValueNumber",
+			Condition:      "valueNumber == 0 && valueNumber != previousValueNumber",
 			CooldownPeriod: 60, DeveloperLicenseAddress: common.HexToAddress("0x1234567890abcdef").Bytes(),
 		}
 		signalData := &SignalEvaluationData{

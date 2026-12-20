@@ -55,7 +55,7 @@ var DefaultPermissions = []string{
 func DefaultDefinition(name, valueType string) SignalDefinition {
 	return SignalDefinition{
 		Name:        name,
-		ValueType:  valueType,
+		ValueType:   valueType,
 		Permissions: DefaultPermissions,
 	}
 }

@@ -27,7 +27,6 @@ securityContext:
 env:
   ENVIRONMENT: dev
   TOKEN_EXCHANGE_GRPC_ADDR: token-exchange-api-dev:8086
-  SIGNER_CHECK_MODE: enforce
   PORT: 8080
   MON_PORT: 8888
   ENABLE_PPROF: false

@@ -37,13 +37,13 @@ type Repository interface {
 
 // WebhookCache is an in-memory map: assetDID -> signal name -> []*models.Trigger.
 type WebhookCache struct {
-	mu            sync.RWMutex
-	webhooks      map[string]map[string][]*Webhook
-	repo          Repository
-	lastRefresh   time.Time // last time the cache was refreshed
-	schedule      atomic.Bool
-	debounce      time.Duration
-	buildWorkers  int
+	mu           sync.RWMutex
+	webhooks     map[string]map[string][]*Webhook
+	repo         Repository
+	lastRefresh  time.Time // last time the cache was refreshed
+	schedule     atomic.Bool
+	debounce     time.Duration
+	buildWorkers int
 }
 
 func NewWebhookCache(repo Repository, settings *config.Settings) *WebhookCache {

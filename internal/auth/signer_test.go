@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/DIMO-Network/server-garage/pkg/fibercommon"
-	"github.com/DIMO-Network/token-exchange-api/pkg/signercheck"
+	"github.com/DIMO-Network/vehicle-triggers-api/internal/signercheck"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/gofiber/fiber/v2"
 	"github.com/golang-jwt/jwt/v5"
@@ -73,11 +73,10 @@ func TestSignerTokenInfo(t *testing.T) {
 }
 
 func TestSignerCheckOnWebhooksAPI(t *testing.T) {
-	serve := func(mode signercheck.Mode, checker *fakeChecker, claims CustomDexClaims) (int, fibercommon.CodedResponse) {
+	serve := func(checker *fakeChecker, claims CustomDexClaims) (int, fibercommon.CodedResponse) {
 		app := fiber.New(fiber.Config{ErrorHandler: func(c *fiber.Ctx, err error) error { return fibercommon.ErrorHandler(c, err) }})
 		app.Get("/", injectToken(claims, time.Time{}), signercheck.Middleware(signercheck.Config{
 			Service: "vehicle-triggers-api-test",
-			Mode:    mode,
 			Checker: checker,
 			Token:   SignerTokenInfo,
 			Logger:  zerolog.Nop(),
@@ -93,15 +92,15 @@ func TestSignerCheckOnWebhooksAPI(t *testing.T) {
 		return resp.StatusCode, body
 	}
 
-	status, body := serve(signercheck.ModeEnforce, &fakeChecker{result: signercheck.Denied}, CustomDexClaims{EthereumAddress: license, SignerAddress: signer})
+	status, body := serve(&fakeChecker{result: signercheck.Denied}, CustomDexClaims{EthereumAddress: license, SignerAddress: signer})
 	require.Equal(t, fiber.StatusForbidden, status)
 	require.Equal(t, signercheck.MessageDenied, body.Message)
 
-	status, _ = serve(signercheck.ModeLog, &fakeChecker{result: signercheck.Denied}, CustomDexClaims{EthereumAddress: license, SignerAddress: signer})
-	require.Equal(t, fiber.StatusOK, status, "log mode never refuses")
+	status, _ = serve(&fakeChecker{result: signercheck.Allowed}, CustomDexClaims{EthereumAddress: license, SignerAddress: signer})
+	require.Equal(t, fiber.StatusOK, status, "an enabled signer passes")
 
 	noClaim := &fakeChecker{result: signercheck.Denied}
-	status, _ = serve(signercheck.ModeEnforce, noClaim, CustomDexClaims{EthereumAddress: license})
+	status, _ = serve(noClaim, CustomDexClaims{EthereumAddress: license})
 	require.Equal(t, fiber.StatusOK, status)
 	require.Zero(t, noClaim.calls, "a token without signer_address isn't checked")
 }
