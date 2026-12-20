@@ -92,6 +92,9 @@ func GetTestServices(t *testing.T) *TestServices {
 		waitForSetup(t, &wg, func(t *testing.T) {
 			tokenExchange := NewTestTokenExchangeAPI(t)
 			testServices.Settings.TokenExchangeGRPCAddr = tokenExchange.URL()
+			// The signer check is never reached: e2e tokens carry no signer_address, and
+			// internal/signercheck has its own tests. The dial is lazy, so nothing listens here.
+			testServices.Settings.RPCURL = "http://127.0.0.1:1"
 			testServices.TokenExchange = tokenExchange
 		})
 		wg.Wait()

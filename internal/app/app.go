@@ -8,7 +8,6 @@ import (
 
 	"github.com/DIMO-Network/server-garage/pkg/fibercommon"
 	"github.com/DIMO-Network/shared/pkg/db"
-	"github.com/DIMO-Network/token-exchange-api/pkg/signercheck"
 	_ "github.com/DIMO-Network/vehicle-triggers-api/docs" // Import Swagger docs
 	"github.com/DIMO-Network/vehicle-triggers-api/internal/auth"
 	"github.com/DIMO-Network/vehicle-triggers-api/internal/clients/identity"
@@ -22,6 +21,7 @@ import (
 	"github.com/DIMO-Network/vehicle-triggers-api/internal/services/triggersrepo"
 	"github.com/DIMO-Network/vehicle-triggers-api/internal/services/webhookcache"
 	"github.com/DIMO-Network/vehicle-triggers-api/internal/services/webhooksender"
+	"github.com/DIMO-Network/vehicle-triggers-api/internal/signercheck"
 	"github.com/IBM/sarama"
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/redirect"
@@ -78,7 +78,12 @@ func CreateServers(ctx context.Context, settings *config.Settings, logger zerolo
 		return nil, fmt.Errorf("failed to create identity client: %w", err)
 	}
 
-	app, err := CreateFiberApp(logger, repo, webhookCache, tokenExchangeAPI, identityClient, urlPolicy, settings)
+	// The disabled-signer check runs in-process and asks only the chain.
+	signerChecker, err := signercheck.NewChecker(ctx, settings.RPCURL)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create signer checker: %w", err)
+	}
+	app, err := CreateFiberApp(logger, repo, webhookCache, tokenExchangeAPI, identityClient, urlPolicy, signerChecker, settings)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create fiber app: %w", err)
 	}
@@ -95,6 +100,7 @@ func CreateFiberApp(logger zerolog.Logger, repo *triggersrepo.Repository,
 	tokenExchangeClient *tokenexchange.Client,
 	identityClient *identity.Client,
 	urlPolicy *safetransport.Policy,
+	signerChecker signercheck.Checker,
 	settings *config.Settings) (*fiber.App, error) {
 
 	app := fiber.New(fiber.Config{
@@ -136,14 +142,9 @@ func CreateFiberApp(logger zerolog.Logger, repo *triggersrepo.Repository,
 
 	jwtMiddleware := auth.Middleware(settings)
 	devLicenseMiddleware := auth.NewDevLicenseValidator(identityClient)
-	signerMode, err := signercheck.ParseMode(settings.SignerCheckMode)
-	if err != nil {
-		return nil, err
-	}
 	signerMiddleware := signercheck.Middleware(signercheck.Config{
 		Service: "vehicle-triggers-api",
-		Mode:    signerMode,
-		Checker: tokenExchangeClient.SignerChecker(),
+		Checker: signerChecker,
 		Token:   auth.SignerTokenInfo,
 		Logger:  logger,
 	})
