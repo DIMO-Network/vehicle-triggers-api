@@ -45,7 +45,7 @@ func (w *WebhookController) verifyWebhookURL(ctx context.Context, targetURL stri
 	if err != nil {
 		if errors.Is(err, safetransport.ErrBlockedAddress) {
 			return richerrors.Error{
-				ExternalMsg: errMsgBlockedTarget,
+				ExternalMsg: errMsgTargetNotAllowed,
 				Err:         fmt.Errorf("verification request refused: %w", err),
 				Code:        fiber.StatusBadRequest,
 			}
@@ -93,7 +93,10 @@ func (w *WebhookController) verifyWebhookURL(ctx context.Context, targetURL stri
 
 const errMsgVerificationTokenRequired = "verificationToken is required when changing targetURL: the new URL must be verified the same way as during registration"
 
-const errMsgBlockedTarget = "Webhook URL must point to a public internet address; private, loopback, link-local and other internal addresses are not allowed"
+// errMsgTargetNotAllowed is the one message a caller gets for any host that fails
+// the address check, whether it doesn't resolve or resolves to an address that
+// isn't public. The specific reason (and any address) goes to the server log only.
+const errMsgTargetNotAllowed = "Webhook URL is not allowed: the host must resolve to a public internet address"
 
 // validateTargetURL checks that targetURL is an absolute https URL without
 // credentials whose host resolves only to public addresses. The host check is
@@ -131,16 +134,9 @@ func (w *WebhookController) validateTargetURL(ctx context.Context, targetURL str
 	ctx, cancel := context.WithTimeout(ctx, hostLookupTimeout)
 	defer cancel()
 	if err := w.urlPolicy.CheckHost(ctx, host); err != nil {
-		if errors.Is(err, safetransport.ErrUnresolvable) {
-			return richerrors.Error{
-				ExternalMsg: fmt.Sprintf("Webhook URL host %q could not be resolved", host),
-				Err:         err,
-				Code:        fiber.StatusBadRequest,
-			}
-		}
 		return richerrors.Error{
-			ExternalMsg: errMsgBlockedTarget,
-			Err:         err,
+			ExternalMsg: errMsgTargetNotAllowed,
+			Err:         fmt.Errorf("webhook host %q refused: %w", host, err),
 			Code:        fiber.StatusBadRequest,
 		}
 	}
