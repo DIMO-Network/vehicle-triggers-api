@@ -298,20 +298,20 @@ func TestWebhookController_RegisterWebhook_SSRF(t *testing.T) {
 	}{
 		{"not https", "http://example.com/hook", "must be HTTPS"},
 		{"credentials in URL", "https://user:pass@example.com/hook", "must not contain credentials"},
-		{"RFC 1918 literal", "https://10.0.64.189:3000/hook", "public internet address"},
-		{"cloud metadata literal", "https://169.254.169.254/latest/meta-data", "public internet address"},
-		{"loopback literal", "https://127.0.0.1:" + port, "public internet address"},
-		{"IPv6 loopback literal", "https://[::1]:8443/hook", "public internet address"},
-		{"IPv4-mapped IPv6 loopback", "https://[::ffff:127.0.0.1]:8443/hook", "public internet address"},
-		{"CGNAT literal", "https://100.64.0.1/hook", "public internet address"},
-		{"unspecified address", "https://0.0.0.0:8080/hook", "public internet address"},
-		{"hostname resolving to private IP", "https://internal.example/hook", "public internet address"},
-		{"hostname resolving to metadata IP", "https://metadata.example/hook", "public internet address"},
-		{"hostname with any private IP", "https://cluster.example/hook", "public internet address"},
-		{"unresolvable hostname", "https://nope.example/hook", "could not be resolved"},
+		{"RFC 1918 literal", "https://10.0.64.189:3000/hook", "host must resolve to a public internet address"},
+		{"cloud metadata literal", "https://169.254.169.254/latest/meta-data", "host must resolve to a public internet address"},
+		{"loopback literal", "https://127.0.0.1:" + port, "host must resolve to a public internet address"},
+		{"IPv6 loopback literal", "https://[::1]:8443/hook", "host must resolve to a public internet address"},
+		{"IPv4-mapped IPv6 loopback", "https://[::ffff:127.0.0.1]:8443/hook", "host must resolve to a public internet address"},
+		{"CGNAT literal", "https://100.64.0.1/hook", "host must resolve to a public internet address"},
+		{"unspecified address", "https://0.0.0.0:8080/hook", "host must resolve to a public internet address"},
+		{"hostname resolving to private IP", "https://internal.example/hook", "host must resolve to a public internet address"},
+		{"hostname resolving to metadata IP", "https://metadata.example/hook", "host must resolve to a public internet address"},
+		{"hostname with any private IP", "https://cluster.example/hook", "host must resolve to a public internet address"},
+		{"unresolvable hostname", "https://nope.example/hook", "host must resolve to a public internet address"},
 		// Passes the registration check (fake DNS says public), but the dialer
 		// sees the real 127.0.0.1 and refuses the verification request.
-		{"DNS rebinding caught at dial time", "https://localhost:" + port, "public internet address"},
+		{"DNS rebinding caught at dial time", "https://localhost:" + port, "host must resolve to a public internet address"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -983,4 +983,41 @@ func TestWebhookController_UpdateWebhookRecordsTheSigner(t *testing.T) {
 			require.Equal(t, fiber.StatusOK, resp.StatusCode, string(respBody))
 		})
 	}
+}
+
+// An unresolvable host and a host on an internal address must get the same
+// response, so the reply says nothing about which internal names exist.
+func TestRegisterWebhook_RefusalDoesNotRevealHost(t *testing.T) {
+	t.Parallel()
+	body := func(targetURL string) (int, string) {
+		controller, _, _ := newWebhookControllerWithAllowlist(t, nil)
+		app := newApp()
+		app.Use(tokenInjector(common.HexToAddress("0x1234567890abcdef")))
+		app.Post("/webhooks", controller.RegisterWebhook)
+		payload := RegisterWebhookRequest{
+			Service:           triggersrepo.ServiceSignal,
+			MetricName:        "vss.speed",
+			Condition:         "valueNumber > 55",
+			CoolDownPeriod:    30,
+			TargetURL:         targetURL,
+			VerificationToken: "test-token",
+		}
+		raw, err := json.Marshal(payload)
+		require.NoError(t, err)
+		req := httptest.NewRequest(http.MethodPost, "/webhooks", bytes.NewReader(raw))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := app.Test(req)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		b, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		return resp.StatusCode, string(b)
+	}
+	unresolvedCode, unresolved := body("https://nope.example/hook")
+	internalCode, internal := body("https://internal.example/hook")
+	require.Equal(t, http.StatusBadRequest, unresolvedCode)
+	require.Equal(t, unresolvedCode, internalCode)
+	require.Equal(t, unresolved, internal)
+	require.NotContains(t, internal, "internal.example")
+	require.NotContains(t, unresolved, "nope.example")
 }
