@@ -24,8 +24,6 @@ const (
 	hostLookupTimeout   = 5 * time.Second
 	// maxVerificationBodySize caps how much of the verification response is read.
 	maxVerificationBodySize = 4096
-	// maxEchoedTokenLen caps how much of a mismatched token is echoed back.
-	maxEchoedTokenLen = 256
 )
 
 // verifyWebhookURL verifies that the target URL is valid and returns the verification token.
@@ -79,16 +77,13 @@ func (w *WebhookController) verifyWebhookURL(ctx context.Context, targetURL stri
 		}
 	}
 
+	// Never echo the response body back: the target is chosen by the caller,
+	// so its body is the caller's window into whatever the URL reaches.
 	responseToken := strings.TrimSpace(string(bodyBytes))
 	if responseToken != verificationToken {
-		got := responseToken
-		if len(got) > maxEchoedTokenLen {
-			got = got[:maxEchoedTokenLen] + "..."
-		}
-		err := fmt.Errorf("verification token mismatch. Expected '%s', got '%s'", verificationToken, got)
 		return richerrors.Error{
-			ExternalMsg: err.Error(),
-			Err:         err,
+			ExternalMsg: "verification token mismatch: the target URL's response body must be exactly the verificationToken",
+			Err:         fmt.Errorf("verification token mismatch (response body %d bytes)", len(bodyBytes)),
 			Code:        fiber.StatusBadRequest,
 		}
 	}
