@@ -168,7 +168,16 @@ func validateServiceAndMetricNameAndCondition(serviceName string, metricName str
 	}
 }
 
+// MaxConditionLength caps a condition's size in bytes. Real conditions are a few dozen characters.
+const MaxConditionLength = 1024
+
 func validateCondition(serviceName, condition, valueType string) error {
+	if len(condition) > MaxConditionLength {
+		return richerrors.Error{
+			ExternalMsg: fmt.Sprintf("invalid CEL condition: longer than %d characters", MaxConditionLength),
+			Code:        fiber.StatusBadRequest,
+		}
+	}
 	_, err := celcondition.PrepareCondition(serviceName, condition, valueType)
 	if err != nil {
 		err := fmt.Errorf("invalid CEL condition: %w", err)

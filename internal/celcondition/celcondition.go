@@ -1,8 +1,10 @@
 package celcondition
 
 import (
+	"context"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/DIMO-Network/model-garage/pkg/vss"
 	"github.com/DIMO-Network/vehicle-triggers-api/internal/services/triggersrepo"
@@ -14,9 +16,30 @@ import (
 )
 
 const (
+	// CostLimit caps the runtime cost of one evaluation, for signal and event conditions alike. Conditions are
+	// written by any developer and run in the shared consumer, so an expensive one (nested comprehensions) must fail
+	// instead of pinning a CPU.
 	CostLimit               = 1_000
 	InterruptCheckFrequency = 1000
+	// EvalTimeout is a backstop to CostLimit: evaluation stops once it is exceeded.
+	EvalTimeout = 100 * time.Millisecond
 )
+
+// programOptions applies the evaluation limits to every compiled condition.
+func programOptions() []cel.ProgramOption {
+	return []cel.ProgramOption{
+		cel.CostLimit(CostLimit),
+		cel.InterruptCheckFrequency(InterruptCheckFrequency),
+	}
+}
+
+// eval runs prg under EvalTimeout. ContextEval is what makes InterruptCheckFrequency take effect.
+func eval(prg cel.Program, vars map[string]any) (ref.Val, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), EvalTimeout)
+	defer cancel()
+	out, _, err := prg.ContextEval(ctx, vars)
+	return out, err
+}
 
 // cel.NewEnv allocates several MB per call (type checker, registry,
 // declarations). We previously built a fresh env per trigger compile, which
@@ -24,8 +47,8 @@ const (
 // construction and safe to share across goroutines, so we build one per
 // schema (signal / event) and reuse it for every Compile/Program call.
 var (
-	signalEnv     = sync.OnceValues(buildSignalEnv)
-	eventEnvOnce  = sync.OnceValues(buildEventEnv)
+	signalEnv    = sync.OnceValues(buildSignalEnv)
+	eventEnvOnce = sync.OnceValues(buildEventEnv)
 )
 
 func buildSignalEnv() (*cel.Env, error) {
@@ -83,7 +106,7 @@ func PrepareEventCondition(celCondition string) (cel.Program, error) {
 	if issues != nil && issues.Err() != nil {
 		return nil, issues.Err()
 	}
-	prg, err := env.Program(ast)
+	prg, err := env.Program(ast, programOptions()...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to program CEL expression: %w", err)
 	}
@@ -98,7 +121,7 @@ func PrepareEventCondition(celCondition string) (cel.Program, error) {
 		"previousMetadata":   "",
 	}
 
-	out, _, err := prg.Eval(vars)
+	out, err := eval(prg, vars)
 	if err != nil {
 		return nil, fmt.Errorf("failed to evaluate CEL condition: %w", err)
 	}
@@ -126,7 +149,7 @@ func EvaluateEventCondition(prg cel.Program, event *vss.Event, previousEvent *vs
 		"previousMetadata":   previousEvent.Data.Metadata,
 	}
 
-	out, _, err := prg.Eval(vars)
+	out, err := eval(prg, vars)
 	if err != nil {
 		return false, fmt.Errorf("failed to evaluate CEL condition: %w", err)
 	}
@@ -192,10 +215,7 @@ func PrepareSignalCondition(celCondition string, valueType string) (cel.Program,
 	if issues != nil && issues.Err() != nil {
 		return nil, issues.Err()
 	}
-	prg, err := env.Program(ast,
-		cel.CostLimit(CostLimit),
-		cel.InterruptCheckFrequency(InterruptCheckFrequency),
-	)
+	prg, err := env.Program(ast, programOptions()...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to program CEL expression: %w", err)
 	}
@@ -226,7 +246,7 @@ func PrepareSignalCondition(celCondition string, valueType string) (cel.Program,
 		return nil, fmt.Errorf("unknown value type: %s", valueType)
 	}
 
-	out, _, err := prg.Eval(vars)
+	out, err := eval(prg, vars)
 	if err != nil {
 		return nil, fmt.Errorf("failed to evaluate CEL condition: %w", err)
 	}
@@ -269,7 +289,7 @@ func EvaluateSignalCondition(prg cel.Program, signal, previousSignal *vss.Signal
 		return false, fmt.Errorf("unknown value type: %s", valueType)
 	}
 
-	out, _, err := prg.Eval(vars)
+	out, err := eval(prg, vars)
 	if err != nil {
 		return false, fmt.Errorf("failed to evaluate CEL condition: %w", err)
 	}
